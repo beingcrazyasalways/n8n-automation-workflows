@@ -1,0 +1,161 @@
+{
+  "name": "Order form to invoice PDF + email",
+  "nodes": [
+    {
+      "id": "c1",
+      "name": "Order webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order-form-demo",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "c2",
+      "name": "Calculate invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst items = Array.isArray(b.items) ? b.items : [];\nconst subtotal = items.reduce((s,i)=>s + Number(i.qty||0)*Number(i.price||0), 0);\nconst taxRate = Number(b.tax_rate ?? 0.18);\nconst tax = Math.round(subtotal * taxRate * 100) / 100;\nreturn [{ json: { customer: b.customer || '', email: b.email || '', items, subtotal, tax, total: subtotal + tax, invoice_no: 'INV-' + Date.now() } }];"
+      }
+    },
+    {
+      "id": "c3",
+      "name": "Build invoice HTML",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "operation": "generateHtmlTemplate",
+        "html": "<h1>Invoice {{ $json.invoice_no }}</h1><p>Customer: {{ $json.customer }}</p><p>Subtotal: {{ $json.subtotal }}</p><p>Tax: {{ $json.tax }}</p><p><strong>Total: {{ $json.total }}</strong></p>"
+      }
+    },
+    {
+      "id": "c4",
+      "name": "HTML to PDF (placeholder)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PDF_SERVICE/convert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_PDF_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({html:$json.html}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "c5",
+      "name": "Email invoice",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_FROM_EMAIL",
+        "toEmail": "={{ $('Calculate invoice').item.json.email }}",
+        "subject": "Your invoice {{ $('Calculate invoice').item.json.invoice_no }}",
+        "text": "Hi {{ $('Calculate invoice').item.json.customer }}, your invoice is attached. Total: {{ $('Calculate invoice').item.json.total }}",
+        "options": {
+          "attachments": "data"
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "YOUR SMTP credential"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Order webhook": {
+      "main": [
+        [
+          {
+            "node": "Calculate invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate invoice": {
+      "main": [
+        [
+          {
+            "node": "Build invoice HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build invoice HTML": {
+      "main": [
+        [
+          {
+            "node": "HTML to PDF (placeholder)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML to PDF (placeholder)": {
+      "main": [
+        [
+          {
+            "node": "Email invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [],
+  "_notes": "Replace YOUR_PDF_SERVICE with any HTML-to-PDF API (or swap node c4 for a self-hosted converter). Attach your own SMTP credential."
+}
